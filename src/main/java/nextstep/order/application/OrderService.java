@@ -27,13 +27,7 @@ public class OrderService {
 
     public int order(Long memberId, List<Long> productIds, List<Integer> quantities, String couponCode) {
         Member member = memberRepository.findById(memberId).orElseThrow();
-        int total = 0;
-        for (int i = 0; i < productIds.size(); i++) {
-            Product product = productRepository.findById(productIds.get(i));
-            int quantity = quantities.get(i);
-            product.validateStockFor(quantity);
-            total += product.subtotalFor(quantity);
-        }
+        int total = calculateProductSubtotal(productIds, quantities);
         if (member.getGrade().name().equals("VIP")) total = (int) (total * 0.9);
         else if (member.getGrade().name().equals("GOLD")) total = (int) (total * 0.95);
 
@@ -53,6 +47,17 @@ public class OrderService {
         }
         EmailSender.send(member.getEmail(), "주문 완료: " + total);
         return total;
+    }
+
+    private int calculateProductSubtotal(List<Long> productIds, List<Integer> quantities) {
+        int subtotal = 0;
+        for (int i = 0; i < productIds.size(); i++) {
+            Product product = productRepository.findById(productIds.get(i));
+            int quantity = quantities.get(i);
+            product.validateStockFor(quantity);
+            subtotal += product.subtotalFor(quantity);
+        }
+        return subtotal;
     }
 
     private boolean requiresShippingFee(int total, Member member, Coupon coupon) {
