@@ -11,4 +11,5 @@ public class CouponRequest {
     private int type;
     private int amount;
     private int rate;
+    private Integer maxDiscountAmount;
 }

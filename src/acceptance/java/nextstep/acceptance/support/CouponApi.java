@@ -25,6 +25,11 @@ public final class CouponApi {
         return 등록한다(Map.of("code", 코드, "type", 정률, "amount", 0, "rate", 할인율));
     }
 
+    public static ExtractableResponse<Response> 한도가_있는_정률_쿠폰을_등록한다(String 코드, int 할인율, int 할인_한도) {
+        return 등록한다(Map.of("code", 코드, "type", 정률, "amount", 0, "rate", 할인율,
+                "maxDiscountAmount", 할인_한도));
+    }
+
     public static ExtractableResponse<Response> 조회한다(String 코드) {
         return given()
                 .when().get("/coupons/{code}", 코드)
