@@ -42,7 +42,9 @@ public class OrderService {
             total = coupon.applyDiscountTo(total);
         }
         if (requiresShippingFee(total, member, coupon)) total += 3000;
-        if (LocalDate.now().getDayOfWeek() == DayOfWeek.SUNDAY) total -= 1000;
+        if (LocalDate.now().getDayOfWeek() == DayOfWeek.SUNDAY) {
+            total = Math.max(0, total - 1000);
+        }
 
         PaymentClient.pay(member.getCardNo(), total);   // static 외부 호출
         for (int i = 0; i < productIds.size(); i++) {   // 재고 차감

@@ -38,8 +38,8 @@ public class Coupon {
 
     public int applyDiscountTo(int subtotal) {
         return switch (type) {
-            case FIXED_AMOUNT -> subtotal - amount;
-            case FIXED_RATE -> subtotal - subtotal * rate / 100;
+            case FIXED_AMOUNT -> Math.max(0, subtotal - amount);
+            case FIXED_RATE -> Math.max(0, subtotal - subtotal * rate / 100);
             default -> subtotal;
         };
     }

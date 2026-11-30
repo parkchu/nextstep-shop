@@ -155,6 +155,44 @@ class OrderServiceTest {
         }
     }
 
+    @ParameterizedTest(name = "{0} 주문의 결제액은 {1}원이다")
+    @CsvSource({"2026-11-30, 3000", "2026-11-29, 2000"})
+    void 정액_쿠폰이_상품_금액을_초과하면_0원부터_배송비와_일요일_할인을_순서대로_적용한다(
+            LocalDate orderDate, int expectedTotal) {
+        // given
+        Member member = memberRepository.save(aMember().grade(Grade.NORMAL).build());
+        Product product = productRepository.save(aProduct().price(5_000).build());
+        Coupon coupon = couponRepository.save(aCoupon().fixedAmount(10_000).build());
+
+        try (MockedStatic<PaymentClient> payments = mockStatic(PaymentClient.class);
+             MockedStatic<EmailSender> ignoredEmails = mockStatic(EmailSender.class)) {
+            // when
+            int orderMoney = orderOneOn(orderDate, member, product, coupon.getCode());
+
+            // then
+            assertThat(orderMoney).isEqualTo(expectedTotal);
+            payments.verify(() -> PaymentClient.pay(member.getCardNo(), expectedTotal));
+        }
+    }
+
+    @Test
+    void 일요일_할인이_남은_금액을_초과하면_최종_결제_금액은_0원이다() {
+        // given
+        LocalDate sunday = LocalDate.of(2026, 11, 29);
+        Member member = memberRepository.save(aMember().grade(Grade.VIP).build());
+        Product product = productRepository.save(aProduct().price(1_000).build());
+
+        try (MockedStatic<PaymentClient> payments = mockStatic(PaymentClient.class);
+             MockedStatic<EmailSender> ignoredEmails = mockStatic(EmailSender.class)) {
+            // when
+            int orderMoney = orderOneOn(sunday, member, product, null);
+
+            // then
+            assertThat(orderMoney).isZero();
+            payments.verify(() -> PaymentClient.pay(member.getCardNo(), 0));
+        }
+    }
+
     private int orderOneOn(LocalDate orderDate, Member member, Product product, String couponCode) {
         return orderOn(orderDate, member, List.of(product.getId()), List.of(1), couponCode);
     }
