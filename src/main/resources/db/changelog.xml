@@ -32,4 +32,10 @@
                 splitStatements="false"
                 relativeToChangelogFile="true"/>
     </changeSet>
+    <changeSet author="parkchu" id="sql/2026_12_01_add_member_points.sql">
+        <sqlFile
+                path="sql/2026_12_01_add_member_points.sql"
+                splitStatements="false"
+                relativeToChangelogFile="true"/>
+    </changeSet>
 </databaseChangeLog>

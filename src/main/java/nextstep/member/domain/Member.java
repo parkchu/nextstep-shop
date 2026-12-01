@@ -29,6 +29,8 @@ public class Member {
 
     private String email;
 
+    private int points;
+
     public Member(String name, Grade grade, String cardNo, String email) {
         this.name = name;
         this.grade = grade;
@@ -42,5 +44,9 @@ public class Member {
 
     public void changeGrade(Grade grade) {
         this.grade = grade;
+    }
+
+    public void earnPoints(int eligibleAmount) {
+        points = Math.addExact(points, grade.calculateEarnedPoints(eligibleAmount));
     }
 }
