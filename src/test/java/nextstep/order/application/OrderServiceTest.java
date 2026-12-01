@@ -50,7 +50,7 @@ class OrderServiceTest {
              MockedStatic<EmailSender> emails = mockStatic(EmailSender.class)) {
             // when
             int orderMoney = orderOn(monday, member,
-                    List.of(firstProduct.getId(), secondProduct.getId()), List.of(2, 3), null);
+                    List.of(firstProduct.getId(), secondProduct.getId()), List.of(2, 3), null, 0);
 
             // then
             assertThat(orderMoney).isEqualTo(expectedTotal);
@@ -214,7 +214,7 @@ class OrderServiceTest {
     @ParameterizedTest(name = "{0}에 1,000포인트를 쓰면 결제액은 {1}원이고 잔액은 {2}포인트다")
     @CsvSource({"2026-11-30, 22000, 190", "2026-11-29, 21000, 180"})
     void 배송비와_포인트로_결제한_금액을_제외하고_적립한다(LocalDate orderDate, int expectedTotal, int expectedPoints) {
-        Member member = registerNormalMemberWithPoints(1_000);
+        Member member = registerMemberWithPoints(Grade.NORMAL, 1_000);
         Product product = productRepository.save(aProduct().price(20_000).build());
 
         try (MockedStatic<PaymentClient> payments = mockStatic(PaymentClient.class);
@@ -227,10 +227,31 @@ class OrderServiceTest {
         }
     }
 
+    @ParameterizedTest(name = "{0} 회원이 {3}포인트를 쓰면 {4}원을 결제하고 잔액은 {5}포인트다")
+    @CsvSource({
+            "GOLD, 10000, 60000, 5000, 52000, 6040",
+            "VIP, 3000, 20000, 3000, 15000, 450"
+    })
+    void 등급_할인과_포인트_사용_후_실제_결제액을_기준으로_적립한다(
+            Grade grade, int initialPoints, int price, int pointsToUse, int expectedTotal, int expectedPoints) {
+        LocalDate monday = LocalDate.of(2026, 11, 30);
+        Member member = registerMemberWithPoints(grade, initialPoints);
+        Product product = productRepository.save(aProduct().price(price).build());
+
+        try (MockedStatic<PaymentClient> payments = mockStatic(PaymentClient.class);
+             MockedStatic<EmailSender> ignoredEmails = mockStatic(EmailSender.class)) {
+            int total = orderOneOn(monday, member, product, null, pointsToUse);
+
+            assertThat(total).isEqualTo(expectedTotal);
+            payments.verify(() -> PaymentClient.pay(member.getCardNo(), expectedTotal));
+            assertThat(member.getPoints()).isEqualTo(expectedPoints);
+        }
+    }
+
     @Test
     void 쿠폰을_적용하고_무료배송_여부를_결정한_뒤_포인트를_사용한다() {
         LocalDate monday = LocalDate.of(2026, 11, 30);
-        Member member = registerNormalMemberWithPoints(1_000);
+        Member member = registerMemberWithPoints(Grade.NORMAL, 1_000);
         Product product = productRepository.save(aProduct().price(62_500).build());
         Coupon coupon = couponRepository.save(aCoupon().rate(20).build());
 
@@ -247,7 +268,7 @@ class OrderServiceTest {
     @CsvSource({"5000, 0", "5050, 50"})
     void 결제_예정액을_넘지_않는_100포인트_단위까지만_차감한다(int price, int expectedTotal) {
         LocalDate sunday = LocalDate.of(2026, 11, 29);
-        Member member = registerNormalMemberWithPoints(10_000);
+        Member member = registerMemberWithPoints(Grade.NORMAL, 10_000);
         Product product = productRepository.save(aProduct().price(price).build());
 
         try (MockedStatic<PaymentClient> ignoredPayments = mockStatic(PaymentClient.class);
@@ -263,7 +284,7 @@ class OrderServiceTest {
     @ValueSource(ints = {150, 400})
     void 포인트_사용_조건을_어기면_결제와_재고와_포인트는_변경되지_않는다(int pointsToUse) {
         LocalDate monday = LocalDate.of(2026, 11, 30);
-        Member member = registerNormalMemberWithPoints(300);
+        Member member = registerMemberWithPoints(Grade.NORMAL, 300);
         Product product = productRepository.save(aProduct().price(20_000).stock(5).build());
 
         try (MockedStatic<PaymentClient> payments = mockStatic(PaymentClient.class);
@@ -278,28 +299,26 @@ class OrderServiceTest {
         }
     }
 
-    private Member registerNormalMemberWithPoints(int points) {
+    private Member registerMemberWithPoints(Grade grade, int points) {
         Member member = aMember().grade(Grade.NORMAL).build();
         member.earnPoints(points * 100);
+        member.changeGrade(grade);
         return memberRepository.save(member);
     }
 
-    private int orderOneOn(LocalDate orderDate, Member member, Product product, String couponCode, int pointsToUse) {
-        try (MockedStatic<LocalDate> dates = mockStatic(LocalDate.class)) {
-            dates.when(LocalDate::now).thenReturn(orderDate);
-            return orderService.order(member.getId(), List.of(product.getId()), List.of(1), couponCode, pointsToUse);
-        }
+    private int orderOneOn(LocalDate orderDate, Member member, Product product, String couponCode) {
+        return orderOneOn(orderDate, member, product, couponCode, 0);
     }
 
-    private int orderOneOn(LocalDate orderDate, Member member, Product product, String couponCode) {
-        return orderOn(orderDate, member, List.of(product.getId()), List.of(1), couponCode);
+    private int orderOneOn(LocalDate orderDate, Member member, Product product, String couponCode, int pointsToUse) {
+        return orderOn(orderDate, member, List.of(product.getId()), List.of(1), couponCode, pointsToUse);
     }
 
     private int orderOn(LocalDate orderDate, Member member, List<Long> productIds,
-                        List<Integer> quantities, String couponCode) {
+                        List<Integer> quantities, String couponCode, int pointsToUse) {
         try (MockedStatic<LocalDate> dates = mockStatic(LocalDate.class)) {
             dates.when(LocalDate::now).thenReturn(orderDate);
-            return orderService.order(member.getId(), productIds, quantities, couponCode);
+            return orderService.order(member.getId(), productIds, quantities, couponCode, pointsToUse);
         }
     }
 }
