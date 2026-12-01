@@ -7,6 +7,7 @@ import io.restassured.response.ExtractableResponse;
 import io.restassured.response.Response;
 import nextstep.acceptance.support.MemberApi;
 import nextstep.acceptance.support.ScenarioContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import static nextstep.acceptance.support.GradeNames.등급;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -15,11 +16,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 public class MemberSteps {
 
     private final ScenarioContext context;
+    private final JdbcTemplate jdbcTemplate;
 
     private ExtractableResponse<Response> 가입_응답;
 
-    public MemberSteps(ScenarioContext context) {
+    public MemberSteps(ScenarioContext context, JdbcTemplate jdbcTemplate) {
         this.context = context;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @When("방문자가 이름 {string}로 가입한다")
@@ -34,6 +37,12 @@ public class MemberSteps {
         String 위치 = response.header("Location");
         assertThat(MemberApi.등급을_변경한다(위치, 등급(등급).name()).statusCode()).as("등급 변경 응답").isEqualTo(204);
         context.회원을_기억한다(이름, Long.valueOf(위치.substring(위치.lastIndexOf('/') + 1)));
+    }
+
+    @Given("회원 {string}(이)(가) {int}포인트를 보유하고 있다")
+    public void 포인트를_보유한다(String 이름, int 포인트) {
+        int 변경된_회원_수 = jdbcTemplate.update("UPDATE member SET points = ? WHERE id = ?", 포인트, context.회원(이름));
+        assertThat(변경된_회원_수).as("초기 포인트를 설정한 회원 수").isEqualTo(1);
     }
 
     @When("가입한 회원의 등급을 {string}로 바꾼다")
