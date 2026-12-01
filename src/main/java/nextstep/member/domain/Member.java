@@ -53,13 +53,23 @@ public class Member {
         points = Math.addExact(points, grade.calculateEarnedPoints(eligibleAmount));
     }
 
+    public int calculateUsablePoints(int pointsToUse, int pointLimit) {
+        validatePointsToUse(pointsToUse);
+        int usablePoints = Math.min(pointsToUse, pointLimit);
+        return usablePoints / POINT_USAGE_UNIT * POINT_USAGE_UNIT;
+    }
+
     public void usePoints(int pointsToUse) {
+        validatePointsToUse(pointsToUse);
+        points -= pointsToUse;
+    }
+
+    private void validatePointsToUse(int pointsToUse) {
         if (pointsToUse < 0 || pointsToUse % POINT_USAGE_UNIT != 0) {
             throw new BusinessRuleException("사용 포인트는 0 이상이며 100포인트 단위여야 합니다.");
         }
         if (pointsToUse > points) {
             throw new BusinessRuleException("보유 포인트보다 많이 사용할 수 없습니다.");
         }
-        points -= pointsToUse;
     }
 }

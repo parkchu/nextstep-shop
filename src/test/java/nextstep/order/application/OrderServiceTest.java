@@ -1,5 +1,6 @@
 package nextstep.order.application;
 
+import nextstep.common.domain.BusinessRuleException;
 import nextstep.coupon.domain.Coupon;
 import nextstep.fake.FakeCouponRepository;
 import nextstep.fake.FakeMemberRepository;
@@ -12,6 +13,7 @@ import nextstep.product.domain.Product;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import java.time.LocalDate;
@@ -190,6 +192,102 @@ class OrderServiceTest {
             // then
             assertThat(orderMoney).isZero();
             payments.verify(() -> PaymentClient.pay(member.getCardNo(), 0));
+        }
+    }
+
+    @Test
+    void 포인트를_쓰지_않아도_주문을_완료하면_배송비를_제외한_금액에_대해_적립한다() {
+        LocalDate monday = LocalDate.of(2026, 11, 30);
+        Member member = memberRepository.save(aMember().build());
+        Product product = productRepository.save(aProduct().price(20_000).build());
+
+        try (MockedStatic<PaymentClient> payments = mockStatic(PaymentClient.class);
+             MockedStatic<EmailSender> ignoredEmails = mockStatic(EmailSender.class)) {
+            int total = orderOneOn(monday, member, product, null);
+
+            assertThat(total).isEqualTo(23_000);
+            payments.verify(() -> PaymentClient.pay(member.getCardNo(), 23_000));
+            assertThat(member.getPoints()).isEqualTo(200);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}에 1,000포인트를 쓰면 결제액은 {1}원이고 잔액은 {2}포인트다")
+    @CsvSource({"2026-11-30, 22000, 190", "2026-11-29, 21000, 180"})
+    void 배송비와_포인트로_결제한_금액을_제외하고_적립한다(LocalDate orderDate, int expectedTotal, int expectedPoints) {
+        Member member = registerNormalMemberWithPoints(1_000);
+        Product product = productRepository.save(aProduct().price(20_000).build());
+
+        try (MockedStatic<PaymentClient> payments = mockStatic(PaymentClient.class);
+             MockedStatic<EmailSender> ignoredEmails = mockStatic(EmailSender.class)) {
+            int total = orderOneOn(orderDate, member, product, null, 1_000);
+
+            assertThat(total).isEqualTo(expectedTotal);
+            payments.verify(() -> PaymentClient.pay(member.getCardNo(), expectedTotal));
+            assertThat(member.getPoints()).isEqualTo(expectedPoints);
+        }
+    }
+
+    @Test
+    void 쿠폰을_적용하고_무료배송_여부를_결정한_뒤_포인트를_사용한다() {
+        LocalDate monday = LocalDate.of(2026, 11, 30);
+        Member member = registerNormalMemberWithPoints(1_000);
+        Product product = productRepository.save(aProduct().price(62_500).build());
+        Coupon coupon = couponRepository.save(aCoupon().rate(20).build());
+
+        try (MockedStatic<PaymentClient> payments = mockStatic(PaymentClient.class);
+             MockedStatic<EmailSender> ignoredEmails = mockStatic(EmailSender.class)) {
+            int total = orderOneOn(monday, member, product, coupon.getCode(), 1_000);
+
+            assertThat(total).isEqualTo(49_000);
+            payments.verify(() -> PaymentClient.pay(member.getCardNo(), 49_000));
+        }
+    }
+
+    @ParameterizedTest(name = "일요일에 {0}원 상품에 8,000포인트를 요청하면 7,000포인트를 쓰고 {1}원을 결제한다")
+    @CsvSource({"5000, 0", "5050, 50"})
+    void 결제_예정액을_넘지_않는_100포인트_단위까지만_차감한다(int price, int expectedTotal) {
+        LocalDate sunday = LocalDate.of(2026, 11, 29);
+        Member member = registerNormalMemberWithPoints(10_000);
+        Product product = productRepository.save(aProduct().price(price).build());
+
+        try (MockedStatic<PaymentClient> ignoredPayments = mockStatic(PaymentClient.class);
+             MockedStatic<EmailSender> ignoredEmails = mockStatic(EmailSender.class)) {
+            int total = orderOneOn(sunday, member, product, null, 8_000);
+
+            assertThat(total).isEqualTo(expectedTotal);
+            assertThat(member.getPoints()).isEqualTo(3_000);
+        }
+    }
+
+    @ParameterizedTest(name = "300포인트를 보유한 상태에서 {0}포인트 사용을 거절한다")
+    @ValueSource(ints = {150, 400})
+    void 포인트_사용_조건을_어기면_결제와_재고와_포인트는_변경되지_않는다(int pointsToUse) {
+        LocalDate monday = LocalDate.of(2026, 11, 30);
+        Member member = registerNormalMemberWithPoints(300);
+        Product product = productRepository.save(aProduct().price(20_000).stock(5).build());
+
+        try (MockedStatic<PaymentClient> payments = mockStatic(PaymentClient.class);
+             MockedStatic<EmailSender> emails = mockStatic(EmailSender.class)) {
+            assertThatThrownBy(() -> orderOneOn(monday, member, product, null, pointsToUse))
+                    .isInstanceOf(BusinessRuleException.class);
+
+            payments.verifyNoInteractions();
+            emails.verifyNoInteractions();
+            assertThat(product.getStock()).isEqualTo(5);
+            assertThat(member.getPoints()).isEqualTo(300);
+        }
+    }
+
+    private Member registerNormalMemberWithPoints(int points) {
+        Member member = aMember().grade(Grade.NORMAL).build();
+        member.earnPoints(points * 100);
+        return memberRepository.save(member);
+    }
+
+    private int orderOneOn(LocalDate orderDate, Member member, Product product, String couponCode, int pointsToUse) {
+        try (MockedStatic<LocalDate> dates = mockStatic(LocalDate.class)) {
+            dates.when(LocalDate::now).thenReturn(orderDate);
+            return orderService.order(member.getId(), List.of(product.getId()), List.of(1), couponCode, pointsToUse);
         }
     }
 

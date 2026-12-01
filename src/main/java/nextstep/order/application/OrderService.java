@@ -26,6 +26,10 @@ public class OrderService {
     private final CouponRepository couponRepository;
 
     public int order(Long memberId, List<Long> productIds, List<Integer> quantities, String couponCode) {
+        return order(memberId, productIds, quantities, couponCode, 0);
+    }
+
+    public int order(Long memberId, List<Long> productIds, List<Integer> quantities, String couponCode, int pointsToUse) {
         Member member = memberRepository.findById(memberId).orElseThrow();
         int total = calculateProductSubtotal(productIds, quantities);
         if (member.getGrade().name().equals("VIP")) total = (int) (total * 0.9);
@@ -35,18 +39,23 @@ public class OrderService {
         if (coupon != null) {
             total = coupon.applyDiscountTo(total);
         }
-        if (requiresShippingFee(total, member, coupon)) total += 3000;
+        int shippingFee = requiresShippingFee(total, member, coupon) ? 3000 : 0;
+        total += shippingFee;
         if (LocalDate.now().getDayOfWeek() == DayOfWeek.SUNDAY) {
             total = Math.max(0, total - 1000);
         }
 
-        PaymentClient.pay(member.getCardNo(), total);   // static 외부 호출
+        int usedPoints = member.calculateUsablePoints(pointsToUse, total);
+        int paymentAmount = total - usedPoints;
+        PaymentClient.pay(member.getCardNo(), paymentAmount);   // static 외부 호출
         for (int i = 0; i < productIds.size(); i++) {   // 재고 차감
             Product product = productRepository.findById(productIds.get(i));
             product.decreaseStock(quantities.get(i));
         }
-        EmailSender.send(member.getEmail(), "주문 완료: " + total);
-        return total;
+        member.usePoints(usedPoints);
+        member.earnPoints(Math.max(0, paymentAmount - shippingFee));
+        EmailSender.send(member.getEmail(), "주문 완료: " + paymentAmount);
+        return paymentAmount;
     }
 
     private int calculateProductSubtotal(List<Long> productIds, List<Integer> quantities) {
